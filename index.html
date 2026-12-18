@@ -76,6 +76,15 @@ h1{font-size:24px}
 .qr{display:grid;place-items:center;padding:12px;background:#fff;border-radius:12px;width:fit-content;margin:12px auto}
 .qx{text-align:center}
 .mb{text-align:left;margin-top:14px}
+select{width:100%;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:11px 12px;font:inherit}
+.item2{padding:10px 0;border-top:1px solid var(--line)}
+.item2:first-child{border-top:0}
+.item2 .top{display:flex;gap:10px;align-items:center}
+.item2 .top>div{flex:1}
+.item2 b{display:block}.item2 small{color:var(--mut)}
+.item2 .x,.item2 .ed{background:none;border:0;font-size:20px;cursor:pointer;padding:6px}
+.item2 .x{color:var(--danger)}.item2 .ed{color:var(--ink)}
+.pv{display:block;width:100%;max-height:200px;border-radius:12px;margin-top:8px;background:#000;object-fit:contain}
 .ex img.m{width:100%;border-radius:12px;max-height:340px;object-fit:contain;background:#000}
 .dl{display:block;text-align:center;margin:10px 0 0;font-weight:700;color:var(--ink);text-decoration:underline;text-decoration-color:#F8E99A;text-decoration-thickness:2px}
 </style>
@@ -118,13 +127,13 @@ const fmt=d=>new Date(d).toLocaleDateString('nl-BE');
 const media=x=>!x.video_path?'<div class="novid">Geen video of foto bij deze oefening</div>':
   (isImg(x.video_path)?`<img class="m" src="${vurl(x.video_path)}" alt="${esc(x.name)}">`:`<video src="${vurl(x.video_path)}" controls playsinline preload="metadata"></video>`)+`<a class="dl" href="${vurl(x.video_path,true)}">⬇️ Downloaden</a>`;
 function mailPanel(box,link){
-  box.innerHTML='<label>Link mailen naar patiënt</label><input type="email" placeholder="e-mailadres patiënt" autocomplete="off"><div class="row3" style="margin-top:8px"><button class="btn s" type="button">Gmail</button><button class="btn s" type="button">Mail-app</button><button class="btn s" type="button">Kopieer</button></div>';
+  box.innerHTML='<label>Link mailen naar patiënt</label><input type="email" placeholder="e-mailadres patiënt (mag leeg blijven)" autocomplete="off"><div class="row3" style="margin-top:8px"><button class="btn s" type="button">Gmail</button><button class="btn s" type="button">Mail-app</button><button class="btn s" type="button">Kopieer</button></div>';
   const inp=box.querySelector('input'),[bg,bm,bc]=box.querySelectorAll('button');
-  const msg=()=>({s:'Je oefenschema van KineKontich',b:'Beste patiënt,\n\nHierbij je persoonlijk oefenschema van KineKontich. Open de link op je gsm om de video’s en foto’s te bekijken en je oefeningen af te vinken:\n\n'+link+'\n\nHet schema is '+DAGEN+' dagen beschikbaar, maar je kan het ook downloaden. \n\nVragen? Stuur een mail naar: info@kinekontich.com.\n\nMet vriendelijke groeten,\nTeam KineKontich\nMolenstraat 51, 2550 Kontich'});
-  const ok=()=>{const v=inp.value.trim();if(!/^\S+@\S+\.\S+$/.test(v)){alert('Vul een geldig e-mailadres in.');inp.focus();return null;}return v;};
-  bg.onclick=()=>{const to=ok();if(!to)return;const m=msg();
+  const msg=()=>({s:'Je oefenschema van KineKontich',b:'Dag,\n\nHierbij je persoonlijk oefenschema van KineKontich. Open de link op je gsm om de video’s en foto’s te bekijken en je oefeningen af te vinken:\n\n'+link+'\n\nHet schema is '+DAGEN+' dagen beschikbaar.\n\nVragen? Bel gerust 03/457.83.01.\n\nMet vriendelijke groeten,\nKineKontich\nMolenstraat 51, 2550 Kontich'});
+  const ok=()=>{const v=inp.value.trim();if(v&&!/^\S+@\S+\.\S+$/.test(v)){alert('Dit e-mailadres lijkt niet te kloppen. Laat het veld leeg om het adres in je mailprogramma te kiezen.');inp.focus();return null;}return v;};
+  bg.onclick=()=>{const to=ok();if(to===null)return;const m=msg();
     window.open('https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(to)+'&su='+encodeURIComponent(m.s)+'&body='+encodeURIComponent(m.b)+(MAIL_ACCOUNT?'&authuser='+encodeURIComponent(MAIL_ACCOUNT):''),'_blank');};
-  bm.onclick=()=>{const to=ok();if(!to)return;const m=msg();
+  bm.onclick=()=>{const to=ok();if(to===null)return;const m=msg();
     location.href='mailto:'+to+'?subject='+encodeURIComponent(m.s)+'&body='+encodeURIComponent(m.b.replace(/\n/g,'\r\n'));};
   bc.onclick=async()=>{const m=msg(),t=m.s+'\n\n'+m.b;
     try{await navigator.clipboard.writeText(t);bc.textContent='Gekopieerd ✓';}catch(e){prompt('Kopieer dit bericht:',t);}};
@@ -155,13 +164,20 @@ function login(){
 $('out').onclick=async()=>{await sb.auth.signOut();login();};
 
 /* ---------- Kine-weergave ---------- */
-let exs=[],file=null;
-function kine(tab){
+let exs=[],file=null,editIdx=-1,editId=null,removed=[],removedMedia=[];
+const rid=()=>crypto.randomUUID();
+const SIDE={li:'Links (li)',re:'Rechts (re)',beiden:'Beiden'};
+const mediaUrl=x=>x.path?vurl(x.path):(x.file?(x.url||(x.url=URL.createObjectURL(x.file))):'');
+const isImgX=x=>x.path?isImg(x.path):!!(x.file&&x.file.type.startsWith('image'));
+const pv=x=>{const u=mediaUrl(x);return !u?'':(isImgX(x)?`<img class="pv" src="${u}" alt="">`:`<video class="pv" src="${u}" controls playsinline preload="metadata"></video>`);};
+
+function kine(tab,arg){
   $('out').style.display='';cleanup();
+  const isNew=tab!=='l'&&tab!=='e';
   app.innerHTML=`<div class="tabs"><button id="nN">Nieuw schema</button><button id="nL">Mijn schema’s</button></div><div id="main"></div>`;
   $('nN').onclick=()=>kine('n');$('nL').onclick=()=>kine('l');
-  $('nN').className=tab==='l'?'':'on';$('nL').className=tab==='l'?'on':'';
-  return tab==='l'?overview():form();
+  $('nN').className=isNew?'on':'';$('nL').className=isNew?'':'on';
+  return tab==='l'?overview():form(tab==='e'?arg:null);
 }
 async function overview(){
   const box=$('main');
@@ -171,9 +187,10 @@ async function overview(){
   const L=$('sl');
   if(error){L.innerHTML='<div class="err">Laden mislukt: '+esc(error.message)+'</div>';return;}
   if(!data.length){L.innerHTML='<div class="card empty">Je hebt nog geen schema’s.</div>';return;}
-  L.innerHTML=data.map(s=>`<div class="card" data-id="${s.id}"><b>${esc(s.patient_name||'Zonder naam')}</b><div class="sub" style="margin:2px 0 10px">${(s.exercises[0]||{}).count||0} oefeningen · gemaakt ${fmt(s.created_at)} · verloopt ${fmt(s.expires_at)}</div><div class="row3"><button class="btn s sh">Link &amp; QR</button><button class="btn s ex7">+${DAGEN} dagen</button><button class="btn s del">Wis</button></div><div class="qx"></div></div>`).join('');
+  L.innerHTML=data.map(s=>`<div class="card" data-id="${s.id}"><b>${esc(s.patient_name||'Zonder naam')}</b><div class="sub" style="margin:2px 0 10px">${(s.exercises[0]||{}).count||0} oefeningen · gemaakt ${fmt(s.created_at)} · verloopt ${fmt(s.expires_at)}</div><div class="row"><button class="btn s ed">Bewerken</button><button class="btn s sh">Link &amp; QR</button></div><div class="row" style="margin-top:8px"><button class="btn s ex7">+${DAGEN} dagen</button><button class="btn s del">Wis</button></div><div class="qx"></div></div>`).join('');
   L.querySelectorAll('.card').forEach(c=>{
     const s=data.find(x=>x.id===c.dataset.id),link=location.origin+location.pathname+'?s='+s.id;
+    c.querySelector('.ed').onclick=()=>kine('e',s.id);
     c.querySelector('.sh').onclick=()=>{const q=c.querySelector('.qx');if(q.innerHTML){q.innerHTML='';return;}
       q.innerHTML='<div class="qr"></div><div class="link">'+link+'</div><button class="btn s cp">Link kopiëren</button><div class="mb"></div>';
       new QRCode(q.querySelector('.qr'),{text:link,width:160,height:160});mailPanel(q.querySelector('.mb'),link);
@@ -184,12 +201,20 @@ async function overview(){
     c.querySelector('.del').onclick=async()=>{if(!confirm('Dit schema en de bijhorende video’s en foto’s definitief wissen?'))return;await wipe([s.id]);overview();};
   });
 }
-function form(){
-  exs=[];file=null;
-  $('main').innerHTML=`<h1>Nieuw oefenschema</h1><p class="sub">Voeg oefeningen toe en deel het schema met je patiënt.</p>
-  <div class="card"><label style="margin-top:0">Naam patiënt</label><input id="pat" placeholder="Bijv. Anna Peeters"></div>
+async function form(eid){
+  exs=[];file=null;editIdx=-1;removed=[];removedMedia=[];editId=eid||null;
+  let pat='';
+  if(eid){
+    $('main').innerHTML='<div class="empty">Laden…</div>';
+    const [a,b]=await Promise.all([sb.from('schedules').select('patient_name').eq('id',eid).single(),sb.from('exercises').select('*').eq('schedule_id',eid).order('position')]);
+    if(a.error||b.error){$('main').innerHTML='<div class="err">Laden mislukt: '+esc((a.error||b.error).message)+'</div>';return;}
+    pat=a.data.patient_name||'';
+    exs=b.data.map(r=>({id:r.id,path:r.video_path,name:r.name,sets:r.sets,reps:r.reps,perDay:r.per_day,perWeek:r.per_week,side:r.side||'',note:r.note||''}));
+  }
+  $('main').innerHTML=`<h1>${eid?'Schema bewerken':'Nieuw oefenschema'}</h1><p class="sub">${eid?'Pas oefeningen aan, voeg er toe of verwijder ze.':'Voeg oefeningen toe en deel het schema met je patiënt.'}</p>
+  <div class="card"><label style="margin-top:0">Naam patiënt</label><input id="pat" placeholder="Bijv. Anna Peeters" value="${esc(pat)}"></div>
   <div class="card"><h2>Oefening toevoegen</h2>
-  <label style="margin-top:0">Naam van de oefening</label><input id="name" placeholder="Bijv. Brugoefening">
+  <label style="margin-top:0">Naam van de oefening</label><input id="name" value="Oefening ${exs.length+1}">
   <label>Video of foto (max. ${MAX_MB} MB)</label>
   <div class="vids"><button class="btn s" id="bUp" type="button">📁 Uploaden</button><button class="btn s" id="bCam" type="button">🎥 Video</button><button class="btn s" id="bPh" type="button">📷 Foto</button></div>
   <input type="file" id="fUp" accept="video/*,image/*" class="hide"><input type="file" id="fCam" accept="video/*" capture="environment" class="hide"><input type="file" id="fPh" accept="image/*" capture="environment" class="hide">
@@ -197,50 +222,88 @@ function form(){
   <div class="row3"><div><label>Sets</label><input id="sets" type="number" min="1" value="3" inputmode="numeric"></div>
   <div><label>Herhalingen</label><input id="reps" type="number" min="1" value="10" inputmode="numeric"></div>
   <div><label>Keer/dag</label><input id="perDay" type="number" min="1" value="1" inputmode="numeric"></div></div>
-  <label>Dagen per week</label><input id="perWeek" type="number" min="1" max="7" value="5" inputmode="numeric">
+  <div class="row"><div><label>Dagen per week</label><input id="perWeek" type="number" min="1" max="7" value="5" inputmode="numeric"></div>
+  <div><label>Zijde</label><select id="side"><option value="">Niet van toepassing</option><option value="li">Links (li)</option><option value="re">Rechts (re)</option><option value="beiden">Beide kanten (beiden)</option></select></div></div>
   <label>Extra opmerkingen</label><textarea id="note" placeholder="Bijv. Adem rustig door, stop bij pijn."></textarea>
-  <div style="margin-top:14px"><button class="btn p" id="add" type="button">+ Toevoegen aan schema</button></div></div>
+  <div style="margin-top:14px"><button class="btn p" id="add" type="button">+ Toevoegen aan schema</button><button class="btn s hide" id="cnl" type="button" style="margin-top:8px">Annuleren</button></div></div>
   <div class="card"><h2>Oefeningen in dit schema (<span id="cnt">0</span>)</h2><div id="list"></div></div>
-  <button class="btn g" id="gen" disabled>Genereer schema &amp; QR-code</button>
+  ${eid?`<label style="display:flex;gap:10px;align-items:center;margin:0 0 12px;font-size:14px;color:var(--ink)"><input type="checkbox" id="ext" checked style="width:auto"> Verleng met ${DAGEN} dagen vanaf vandaag</label>`:''}
+  <button class="btn g" id="gen" disabled>${eid?'Wijzigingen opslaan':'Genereer schema &amp; QR-code'}</button>
   <div class="card hide" id="qrCard" style="margin-top:14px;text-align:center"></div>`;
   $('bUp').onclick=()=>$('fUp').click();$('bCam').onclick=()=>$('fCam').click();$('bPh').onclick=()=>$('fPh').click();
   const pick=e=>{const f=e.target.files[0];if(!f)return;
     if(f.size>MAX){alert('Dit bestand is groter dan '+MAX_MB+' MB. Kies een kleiner bestand.');e.target.value='';return;}
     file=f;$('vname').textContent='✓ '+f.name;};
   $('fUp').onchange=pick;$('fCam').onchange=pick;$('fPh').onchange=pick;
+  $('cnl').onclick=resetForm;
   $('add').onclick=()=>{
     const name=$('name').value.trim();if(!name){$('name').focus();return;}
-    exs.push({name,file,sets:$('sets').value||1,reps:$('reps').value||1,perDay:$('perDay').value||1,perWeek:$('perWeek').value||1,note:$('note').value.trim()});
-    file=null;$('name').value='';$('note').value='';$('vname').textContent='';$('fUp').value='';$('fCam').value='';$('fPh').value='';
-    $('qrCard').classList.add('hide');list();
+    const v={name,sets:$('sets').value||1,reps:$('reps').value||1,perDay:$('perDay').value||1,perWeek:$('perWeek').value||1,side:$('side').value,note:$('note').value.trim()};
+    if(editIdx>=0){const o=exs[editIdx];
+      if(file){if(o.path)removedMedia.push(o.path);o.path=null;o.file=file;o.url=null;}
+      Object.assign(o,v);
+    }else exs.push({...v,file});
+    resetForm();$('qrCard').classList.add('hide');list();
   };
-  $('gen').onclick=generate;list();
+  $('gen').onclick=save;list();
+}
+function resetForm(){
+  editIdx=-1;file=null;
+  ['fUp','fCam','fPh'].forEach(k=>$(k).value='');
+  $('vname').textContent='';$('note').value='';$('name').value='Oefening '+(exs.length+1);
+  $('add').textContent='+ Toevoegen aan schema';$('cnl').classList.add('hide');
+}
+function editItem(i){
+  const x=exs[i];editIdx=i;file=null;
+  $('name').value=x.name;$('sets').value=x.sets;$('reps').value=x.reps;$('perDay').value=x.perDay;$('perWeek').value=x.perWeek;$('side').value=x.side||'';$('note').value=x.note||'';
+  $('vname').textContent=(x.path||x.file)?'✓ Huidige video of foto blijft behouden (kies een nieuwe om te vervangen)':'';
+  $('add').textContent='Wijziging bewaren';$('cnl').classList.remove('hide');
+  $('name').scrollIntoView({behavior:'smooth',block:'center'});
 }
 function list(){
   $('cnt').textContent=exs.length;$('gen').disabled=!exs.length;
-  $('list').innerHTML=exs.length?exs.map((x,i)=>`<div class="item"><span class="num">${i+1}</span><div><b>${esc(x.name)}</b><small>${x.sets}×${x.reps} · ${x.perDay}× per dag · ${x.perWeek} dagen/week${x.file?(x.file.type.startsWith('image')?' · 📷':' · 🎥'):''}</small></div><button class="x" data-i="${i}" aria-label="Verwijderen">×</button></div>`).join(''):'<div class="empty">Nog geen oefeningen toegevoegd.</div>';
-  document.querySelectorAll('.x').forEach(b=>b.onclick=()=>{exs.splice(+b.dataset.i,1);$('qrCard').classList.add('hide');list();});
+  $('list').innerHTML=exs.length?exs.map((x,i)=>`<div class="item2"><div class="top"><span class="num">${i+1}</span><div><b>${esc(x.name)}</b><small>${x.sets}×${x.reps} · ${x.perDay}× per dag · ${x.perWeek} dagen/week${x.side?' · '+x.side:''}</small></div><button class="ed" data-i="${i}" aria-label="Wijzigen">✎</button><button class="x" data-i="${i}" aria-label="Verwijderen">×</button></div>${pv(x)}</div>`).join(''):'<div class="empty">Nog geen oefeningen toegevoegd.</div>';
+  $('list').querySelectorAll('.x').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.i,[r]=exs.splice(i,1);if(r.id)removed.push({id:r.id,path:r.path});
+    if(editIdx===i)resetForm();else if(editIdx>i)editIdx--;
+    $('qrCard').classList.add('hide');list();});
+  $('list').querySelectorAll('.ed').forEach(b=>b.onclick=()=>editItem(+b.dataset.i));
+  if(editIdx<0&&/^Oefening \d+$/.test($('name').value))$('name').value='Oefening '+(exs.length+1);
 }
-async function generate(){
-  const b=$('gen');b.disabled=true;b.textContent='Bezig met opslaan…';
+async function save(){
+  const b=$('gen'),lbl=b.textContent;b.disabled=true;b.textContent='Bezig met opslaan…';
   try{
-    const {data:s,error}=await sb.from('schedules').insert({patient_name:$('pat').value.trim()}).select('id').single();
-    if(error)throw error;
-    const rows=[];
+    let id=editId;
+    if(id){
+      const u={patient_name:$('pat').value.trim()},ext=$('ext');
+      if(ext&&ext.checked)u.expires_at=new Date(Date.now()+DAGEN*864e5).toISOString();
+      const {error}=await sb.from('schedules').update(u).eq('id',id);if(error)throw error;
+    }else{
+      const {data:s,error}=await sb.from('schedules').insert({patient_name:$('pat').value.trim()}).select('id').single();
+      if(error)throw error;id=s.id;editId=id;
+    }
+    const gone=[...removedMedia];
+    if(removed.length){
+      const {error}=await sb.from('exercises').delete().in('id',removed.map(r=>r.id));if(error)throw error;
+      removed.forEach(r=>r.path&&gone.push(r.path));
+    }
     for(const [i,x] of exs.entries()){
-      let path=null;
+      let path=x.path||null;
       if(x.file){
         const ext=(x.file.name.split('.').pop()||'mp4').toLowerCase();
-        path=`${s.id}/${i}-${Date.now()}.${ext}`;
-        const {error:e}=await sb.storage.from(BUCKET).upload(path,x.file,{contentType:x.file.type||'video/mp4'});
-        if(e)throw e;
+        path=rid()+'.'+ext;
+        const {error}=await sb.storage.from(BUCKET).upload(path,x.file,{contentType:x.file.type||'video/mp4'});if(error)throw error;
+        x.path=path;x.file=null;x.url=null;
       }
-      rows.push({schedule_id:s.id,position:i,name:x.name,video_path:path,sets:+x.sets,reps:+x.reps,per_day:+x.perDay,per_week:+x.perWeek,note:x.note});
+      const row={schedule_id:id,position:i,name:x.name,video_path:path,sets:+x.sets,reps:+x.reps,per_day:+x.perDay,per_week:+x.perWeek,side:x.side||null,note:x.note};
+      if(x.id){const {error}=await sb.from('exercises').update(row).eq('id',x.id);if(error)throw error;}
+      else{const {data,error}=await sb.from('exercises').insert(row).select('id').single();if(error)throw error;x.id=data.id;}
     }
-    const {error:e2}=await sb.from('exercises').insert(rows);if(e2)throw e2;
-    qr(s.id);
+    if(gone.length)await sb.storage.from(BUCKET).remove(gone);
+    removed=[];removedMedia=[];
+    qr(id);
   }catch(e){alert('Opslaan mislukt: '+(e.message||e));}
-  b.disabled=!exs.length;b.textContent='Genereer schema & QR-code';
+  b.disabled=!exs.length;b.textContent=lbl;
 }
 function qr(id){
   const link=location.origin+location.pathname+'?s='+id, c=$('qrCard');
@@ -251,7 +314,7 @@ function qr(id){
   <div style="margin-top:10px"><button class="btn p" id="nw">Nieuw schema maken</button></div>`;
   new QRCode($('qr'),{text:link,width:180,height:180});mailPanel($('mb'),link);
   $('cp').onclick=async()=>{try{await navigator.clipboard.writeText(link);$('cp').textContent='Gekopieerd ✓';}catch(e){prompt('Kopieer deze link:',link);}};
-  $('nw').onclick=kine;
+  $('nw').onclick=()=>kine('n');
   c.scrollIntoView({behavior:'smooth',block:'center'});
 }
 
@@ -285,20 +348,14 @@ async function downloadAll(xs,btn){
   btn.disabled=false;
 }
 function drawP(d){
-  const xs=d.exercises,n=xs.filter(x=>x.done).length,pct=xs.length?Math.round(n/xs.length*100):0,first=(d.patient_name||'').split(' ')[0];
-  app.innerHTML=`<h1>Hallo${first?' '+esc(first):''} 👋</h1><p class="sub">Dit zijn je oefeningen voor vandaag.${d.expires_at?' Beschikbaar tot '+fmt(d.expires_at)+'.':''}</p>
-  <div class="card"><b>${n} van ${xs.length} gedaan</b><div class="prog"><i style="width:${pct}%"></i></div><small style="color:var(--mut)">${xs.length&&n===xs.length?'Goed gedaan, alles is af! 🎉':'Neem rustig de tijd.'}</small></div>${xs.filter(x=>x.video_path).length>1?'<button class="btn s" id="dlAll" style="margin-bottom:14px">⬇️ Alles downloaden (zip)</button>':''}`+
-  xs.map((x,i)=>`<div class="card ex ${x.done?'done-card':''}"><h2>${i+1}. ${esc(x.name)}</h2>
+  const xs=d.exercises,first=(d.patient_name||'').split(' ')[0],nm=xs.filter(x=>x.video_path).length;
+  app.innerHTML=`<h1>Hallo${first?' '+esc(first):''} 👋</h1><p class="sub">Dit zijn je oefeningen.${d.expires_at?' Beschikbaar tot '+fmt(d.expires_at)+'.':''}</p>`+
+  (nm>1?'<button class="btn s" id="dlAll" style="margin-bottom:14px">⬇️ Alles downloaden (zip)</button>':'')+
+  xs.map((x,i)=>`<div class="card ex"><h2>${i+1}. ${esc(x.name)}</h2>
   ${media(x)}
-  <div class="chips"><span class="chip">${x.sets} sets</span><span class="chip">${x.reps} herhalingen</span><span class="chip">${x.per_day}× per dag</span><span class="chip">${x.per_week} dagen per week</span></div>
-  ${x.note?`<p class="note">${esc(x.note)}</p>`:''}
-  <button class="check ${x.done?'done':''}" data-id="${x.id}">${x.done?'✓ Vandaag gedaan':'Vandaag uitgevoerd'}</button></div>`).join('');
+  <div class="chips">${SIDE[x.side]?'<span class="chip">'+SIDE[x.side]+'</span>':''}<span class="chip">${x.sets} sets</span><span class="chip">${x.reps} herhalingen</span><span class="chip">${x.per_day}× per dag</span><span class="chip">${x.per_week} dagen per week</span></div>
+  ${x.note?`<p class="note">${esc(x.note)}</p>`:''}</div>`).join('');
   const da=$('dlAll');if(da)da.onclick=()=>downloadAll(xs,da);
-  app.querySelectorAll('.check').forEach(b=>b.onclick=async()=>{
-    const x=xs.find(e=>e.id===b.dataset.id);x.done=!x.done;drawP(d);
-    const {error}=await sb.rpc('set_completion',{p_exercise:x.id,p_done:x.done});
-    if(error){x.done=!x.done;drawP(d);alert('Opslaan mislukt. Controleer je internetverbinding.');}
-  });
 }
 start();
 </script>
